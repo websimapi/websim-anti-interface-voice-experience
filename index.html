@@ -14,6 +14,7 @@
             margin: 0;
             background-color: #121212;
             color: #ffffff;
+            flex-direction: column;
         }
         #startButton {
             font-size: 32px;
@@ -53,11 +54,36 @@
             50% { transform: scale(1.2); }
             100% { transform: scale(1); }
         }
+        .permission-message {
+            background-color: rgba(0,0,0,0.8);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px;
+            max-width: 500px;
+            text-align: center;
+            display: none;
+        }
+        #microphoneIcon {
+            width: 100px;
+            height: 100px;
+            margin-bottom: 20px;
+            display: none;
+        }
     </style>
 </head>
 <body>
     <button id="startButton">Start Experience</button>
     <div id="statusIndicator"></div>
+    
+    <div id="permissionMessage" class="permission-message">
+        <svg id="microphoneIcon" viewBox="0 0 24 24" fill="white">
+            <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+            <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+        </svg>
+        <p>This experience requires microphone access. Please allow microphone access when prompted.</p>
+        <p id="permissionError" style="color: #ff4500; display: none;">Microphone access was denied. Please enable it in your browser settings and try again.</p>
+    </div>
 
     <script type="importmap">
     {

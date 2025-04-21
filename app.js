@@ -19,9 +19,45 @@ function initializeApp() {
     }
 }
 
+// Request microphone permission explicitly
+async function requestMicrophonePermission() {
+    try {
+        const permissionMessage = document.getElementById('permissionMessage');
+        const microphoneIcon = document.getElementById('microphoneIcon');
+        
+        // Show permission message and icon
+        permissionMessage.style.display = 'block';
+        microphoneIcon.style.display = 'block';
+        
+        // Explicitly request microphone permission
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        
+        // Permission granted, hide the message
+        permissionMessage.style.display = 'none';
+        
+        // Stop the tracks to release the microphone
+        stream.getTracks().forEach(track => track.stop());
+        
+        return true;
+    } catch (error) {
+        console.error("Microphone permission error:", error);
+        const permissionError = document.getElementById('permissionError');
+        permissionError.style.display = 'block';
+        return false;
+    }
+}
+
 // Start the voice experience
 async function startExperience() {
     try {
+        // First request microphone permission
+        const permissionGranted = await requestMicrophonePermission();
+        
+        if (!permissionGranted) {
+            // If permission was denied, we can't proceed
+            return;
+        }
+        
         document.getElementById('startButton').style.display = 'none';
         const statusIndicator = document.getElementById('statusIndicator');
         
@@ -193,20 +229,28 @@ class AppEngine {
             this.recognition = new SpeechRecognition();
             this.recognition.continuous = this.config.modules.speech.recognitionParams.continuous;
             this.recognition.interimResults = this.config.modules.speech.recognitionParams.interimResults;
+            this.recognition.lang = 'en-US'; // Set language explicitly
             
             this.recognition.onstart = () => {
+                console.log("Speech recognition started");
                 this.setStatus('listening');
             };
             
             this.recognition.onresult = (event) => {
                 const transcript = event.results[event.results.length - 1][0].transcript;
+                console.log("Recognized speech:", transcript);
                 this.processVoiceInput(transcript);
             };
             
             this.recognition.onend = () => {
+                console.log("Speech recognition ended");
                 // Restart recognition unless we're speaking
                 if (this.statusIndicator.className !== 'speaking') {
-                    this.recognition.start();
+                    setTimeout(() => {
+                        if (this.recognition) {
+                            this.recognition.start();
+                        }
+                    }, 500);
                 }
             };
             
@@ -214,7 +258,15 @@ class AppEngine {
                 console.error("Speech recognition error:", event.error);
                 this.setStatus('');
                 
-                // Attempt to restart after error
+                if (event.error === 'not-allowed' || event.error === 'permission-denied') {
+                    // Show permission error message
+                    document.getElementById('permissionMessage').style.display = 'block';
+                    document.getElementById('permissionError').style.display = 'block';
+                    this.speak("I don't have permission to access your microphone. Please check your browser settings.");
+                    return;
+                }
+                
+                // Attempt to restart after other errors
                 setTimeout(() => {
                     if (this.recognition) {
                         this.recognition.start();
@@ -222,7 +274,13 @@ class AppEngine {
                 }, 1000);
             };
             
-            this.recognition.start();
+            try {
+                console.log("Starting speech recognition");
+                this.recognition.start();
+            } catch (error) {
+                console.error("Error starting speech recognition:", error);
+                throw new Error("Could not start speech recognition: " + error.message);
+            }
         } else {
             throw new Error("Speech recognition not supported in this browser");
         }
@@ -318,7 +376,11 @@ class AppEngine {
             
             // Stop any ongoing recognition
             if (this.recognition) {
-                this.recognition.stop();
+                try {
+                    this.recognition.stop();
+                } catch (e) {
+                    console.warn("Error stopping recognition:", e);
+                }
             }
             
             // Create and configure utterance
@@ -328,10 +390,17 @@ class AppEngine {
             utterance.volume = this.config.modules.speech.voiceParams.volume;
             
             utterance.onend = () => {
+                console.log("Finished speaking");
                 this.setStatus('');
                 // Restart recognition after speaking
                 if (this.recognition) {
-                    this.recognition.start();
+                    setTimeout(() => {
+                        try {
+                            this.recognition.start();
+                        } catch (e) {
+                            console.warn("Error restarting recognition:", e);
+                        }
+                    }, 100);
                 }
                 resolve();
             };
@@ -341,7 +410,13 @@ class AppEngine {
                 this.setStatus('');
                 // Restart recognition even after error
                 if (this.recognition) {
-                    this.recognition.start();
+                    setTimeout(() => {
+                        try {
+                            this.recognition.start();
+                        } catch (e) {
+                            console.warn("Error restarting recognition:", e);
+                        }
+                    }, 100);
                 }
                 reject(event);
             };
@@ -402,4 +477,3 @@ class AppEngine {
         }
     }
 }
-
