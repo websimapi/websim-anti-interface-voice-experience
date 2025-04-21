@@ -29,13 +29,15 @@ async function startExperience() {
         // Explicitly request microphone permission
         try {
             statusIndicator.className = 'processing';
+            console.log("Requesting microphone permission...");
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             // Stop the stream right away, we just needed the permission
             stream.getTracks().forEach(track => track.stop());
+            console.log("Microphone permission granted");
         } catch (error) {
             console.error("Microphone permission denied:", error);
+            showErrorMessage("This application requires microphone access to work. Please allow microphone access and try again.");
             document.getElementById('startButton').style.display = 'block';
-            alert("This application requires microphone access to work. Please allow microphone access and try again.");
             statusIndicator.className = '';
             return;
         }
@@ -51,10 +53,26 @@ async function startExperience() {
         await engine.speak("Voice interface activated. I'm listening. You can speak to me now.");
     } catch (error) {
         console.error("Error starting experience:", error);
+        showErrorMessage("Error: " + error.message);
         document.getElementById('startButton').style.display = 'block';
-        alert("There was an error starting the voice experience: " + error.message);
         document.getElementById('statusIndicator').className = '';
     }
+}
+
+// Show error message with fade out
+function showErrorMessage(message) {
+    const errorElement = document.getElementById('errorMessage');
+    errorElement.textContent = message;
+    errorElement.style.display = 'block';
+    
+    // Fade out after 5 seconds
+    setTimeout(() => {
+        errorElement.style.opacity = '0';
+        setTimeout(() => {
+            errorElement.style.display = 'none';
+            errorElement.style.opacity = '1';
+        }, 500);
+    }, 5000);
 }
 
 // Create the default application configuration
@@ -79,7 +97,8 @@ function createDefaultConfig() {
                 }
             },
             llm: {
-                systemPrompt: "You are a helpful voice assistant with no visual interface. Users can only interact with you through voice commands. You can access and modify your own code. You should be concise in your responses as they will be read aloud. If asked to modify your code or behavior, you can do so."
+                systemPrompt: "You are a helpful voice assistant with no visual interface. Users can only interact with you through voice commands. You can access and modify your own code. You should be concise in your responses as they will be read aloud. If asked to modify your code or behavior, you can do so by including 'MODIFY_CODE: {\"path.to.property\": newValue}' in your response.",
+                maxResponseTokens: 150 // Limit response length for better TTS experience
             },
             storage: {
                 versionRetention: 10,  // Number of previous versions to keep
@@ -200,6 +219,8 @@ class AppEngine {
         this.recognition = null;
         this.synthesizer = window.speechSynthesis;
         this.conversationHistory = [];
+        this.isListening = false;
+        this.isSpeaking = false;
     }
     
     async initialize() {
@@ -212,6 +233,7 @@ class AppEngine {
             this.recognition.lang = 'en-US'; // Set language explicitly
             
             this.recognition.onstart = () => {
+                this.isListening = true;
                 this.setStatus('listening');
                 console.log("Speech recognition started successfully");
             };
@@ -219,44 +241,38 @@ class AppEngine {
             this.recognition.onresult = (event) => {
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log("Recognized text:", transcript);
-                this.processVoiceInput(transcript);
+                
+                // Only process if we have meaningful content
+                if (transcript.trim().length > 0) {
+                    this.processVoiceInput(transcript);
+                }
             };
             
             this.recognition.onend = () => {
                 console.log("Speech recognition ended");
+                this.isListening = false;
+                
                 // Restart recognition unless we're speaking
-                if (this.statusIndicator.className !== 'speaking') {
-                    try {
-                        this.recognition.start();
-                        console.log("Restarted speech recognition");
-                    } catch (error) {
-                        console.error("Failed to restart speech recognition:", error);
-                        // If failed to restart, try again after a short delay
-                        setTimeout(() => {
-                            try {
-                                this.recognition.start();
-                            } catch (e) {
-                                console.error("Second attempt to restart failed:", e);
-                            }
-                        }, 1000);
-                    }
+                if (!this.isSpeaking) {
+                    this.restartRecognition();
                 }
             };
             
             this.recognition.onerror = (event) => {
                 console.error("Speech recognition error:", event.error);
+                this.isListening = false;
                 this.setStatus('');
                 
                 // Special handling for no-speech timeout
                 if (event.error === 'no-speech') {
-                    this.speak("I didn't hear anything. Please try speaking again.").then(() => {
-                        this.recognition.start();
-                    });
+                    console.log("No speech detected, restarting recognition");
+                    this.restartRecognition();
                     return;
                 }
                 
                 // Handle permission errors specially
                 if (event.error === 'not-allowed' || event.error === 'permission-denied') {
+                    showErrorMessage("Microphone access denied. Please allow microphone access in your browser settings.");
                     this.speak("I need microphone access to work properly. Please allow microphone access in your browser settings.")
                         .then(() => {
                             document.getElementById('startButton').style.display = 'block';
@@ -265,15 +281,7 @@ class AppEngine {
                 }
                 
                 // Attempt to restart after other errors
-                setTimeout(() => {
-                    if (this.recognition) {
-                        try {
-                            this.recognition.start();
-                        } catch (e) {
-                            console.error("Failed to restart after error:", e);
-                        }
-                    }
-                }, 1000);
+                setTimeout(() => this.restartRecognition(), 1000);
             };
             
             try {
@@ -288,6 +296,21 @@ class AppEngine {
         }
     }
     
+    restartRecognition(delay = 300) {
+        if (this.recognition && !this.isListening && !this.isSpeaking) {
+            setTimeout(() => {
+                try {
+                    this.recognition.start();
+                    console.log("Restarted speech recognition");
+                } catch (error) {
+                    console.error("Failed to restart speech recognition:", error);
+                    // If failed to restart, try again after a longer delay
+                    setTimeout(() => this.restartRecognition(1000), 1000);
+                }
+            }, delay);
+        }
+    }
+    
     async processVoiceInput(text) {
         this.setStatus('processing');
         
@@ -295,11 +318,14 @@ class AppEngine {
         const preprocessFunc = new Function('return ' + this.config.functions.preprocessVoiceInput)();
         const processedText = preprocessFunc(text);
         
+        console.log("Processing voice input:", processedText);
+        
         // Check for system commands
         const handleSystemCommandsFunc = new Function('return ' + this.config.functions.handleSystemCommands)();
         const systemCommandResult = handleSystemCommandsFunc(processedText);
         
         if (systemCommandResult.isSystemCommand) {
+            console.log("Detected system command:", systemCommandResult.command);
             await this.handleSystemCommand(systemCommandResult.command);
             return;
         }
@@ -311,25 +337,34 @@ class AppEngine {
         });
         
         try {
+            console.log("Sending to LLM:", processedText);
             // Send to LLM
             const response = await this.queryLLM(processedText);
+            console.log("LLM response received:", response.content);
             
             // Check for code modifications
             const parseCodeModificationFunc = new Function('return ' + this.config.functions.parseCodeModification)();
             const modifications = parseCodeModificationFunc(response.content);
             
             if (modifications) {
+                console.log("Code modifications detected:", modifications);
                 await this.applyCodeModifications(modifications);
                 // Confirm the modifications
                 await this.speak("I've updated my configuration as requested.");
             }
             
-            // Format the response for speech
+            // Format the response for speech and remove any code modification parts
+            const cleanResponse = response.content.replace(/MODIFY_CODE\s*:\s*{[\s\S]*?}/i, "").trim();
             const formatResponseFunc = new Function('return ' + this.config.functions.formatLLMResponse)();
-            const formattedResponse = formatResponseFunc(response.content);
+            const formattedResponse = formatResponseFunc(cleanResponse);
             
-            // Speak the response
-            await this.speak(formattedResponse);
+            if (formattedResponse.trim().length > 0) {
+                // Speak the response
+                await this.speak(formattedResponse);
+            } else {
+                // If response is empty after cleaning, say something generic
+                await this.speak("I've processed your request.");
+            }
             
             // Add LLM response to conversation history
             this.conversationHistory.push(response);
@@ -340,6 +375,7 @@ class AppEngine {
             }
         } catch (error) {
             console.error("Error processing voice input:", error);
+            showErrorMessage("Error processing your request");
             await this.speak("I encountered an error processing your request. Please try again.");
         }
     }
@@ -352,13 +388,15 @@ class AppEngine {
                     role: "system",
                     content: this.config.modules.llm.systemPrompt + 
                              "\n\nYour current configuration: " + 
-                             JSON.stringify(this.config, null, 2) +
+                             JSON.stringify(this.config.modules.speech.voiceParams, null, 2) +
                              "\n\nIf you need to modify your configuration, respond with 'MODIFY_CODE: {\"path.to.property\": newValue}'"
                 }
             ];
             
             // Add conversation history
             messages.push(...this.conversationHistory.slice(-8));
+            
+            console.log("Prepared LLM messages:", messages);
             
             // Query the LLM
             const completion = await websim.chat.completions.create({
@@ -374,12 +412,22 @@ class AppEngine {
     
     async speak(text) {
         return new Promise((resolve, reject) => {
+            // Don't try to speak empty text
+            if (!text || text.trim().length === 0) {
+                console.warn("Attempted to speak empty text");
+                resolve();
+                return;
+            }
+            
+            this.isSpeaking = true;
             this.setStatus('speaking');
+            console.log("Speaking:", text);
             
             // Stop any ongoing recognition
-            if (this.recognition) {
+            if (this.recognition && this.isListening) {
                 try {
                     this.recognition.stop();
+                    console.log("Stopped recognition before speaking");
                 } catch (error) {
                     console.error("Error stopping recognition:", error);
                     // Continue anyway
@@ -392,38 +440,37 @@ class AppEngine {
             utterance.pitch = this.config.modules.speech.voiceParams.pitch;
             utterance.volume = this.config.modules.speech.voiceParams.volume;
             
+            // Get available voices
+            let voices = this.synthesizer.getVoices();
+            if (voices.length > 0) {
+                // Try to find a good quality voice
+                const preferredVoice = voices.find(voice => 
+                    voice.lang.includes('en') && 
+                    (voice.name.includes('Google') || voice.name.includes('Natural') || voice.name.includes('Premium'))
+                ) || voices[0];
+                
+                utterance.voice = preferredVoice;
+            }
+            
             utterance.onend = () => {
+                console.log("Speech synthesis completed");
+                this.isSpeaking = false;
                 this.setStatus('');
+                
                 // Restart recognition after speaking
-                if (this.recognition) {
-                    try {
-                        this.recognition.start();
-                    } catch (error) {
-                        console.error("Error restarting recognition after speaking:", error);
-                        // Try again after a short delay
-                        setTimeout(() => {
-                            try {
-                                this.recognition.start();
-                            } catch (e) {
-                                console.error("Second attempt to restart failed:", e);
-                            }
-                        }, 500);
-                    }
-                }
+                this.restartRecognition();
                 resolve();
             };
             
             utterance.onerror = (event) => {
                 console.error("Speech synthesis error:", event);
+                this.isSpeaking = false;
                 this.setStatus('');
+                
+                showErrorMessage("Error during voice playback");
+                
                 // Restart recognition even after error
-                if (this.recognition) {
-                    try {
-                        this.recognition.start();
-                    } catch (error) {
-                        console.error("Error restarting recognition after synthesis error:", error);
-                    }
-                }
+                this.restartRecognition();
                 reject(event);
             };
             
