@@ -107,19 +107,19 @@ function createDefaultConfig() {
         },
         functions: {
             preprocessVoiceInput: `
-                return function(text) {
+                function(text) {
                     // Clean up common speech recognition issues
                     return text.trim();
                 }
             `,
             formatLLMResponse: `
-                return function(response) {
+                function(response) {
                     // Format LLM response for speech
                     return response.trim();
                 }
             `,
             handleSystemCommands: `
-                return function(text) {
+                function(text) {
                     // Handle special system commands
                     if (text.toLowerCase().includes("restart") || 
                         text.toLowerCase().includes("reboot")) {
@@ -129,7 +129,7 @@ function createDefaultConfig() {
                 }
             `,
             modifyConfiguration: `
-                return function(config, modifications) {
+                function(config, modifications) {
                     // Apply modifications to the configuration
                     let newConfig = JSON.parse(JSON.stringify(config));
                     
@@ -149,21 +149,21 @@ function createDefaultConfig() {
                         current[parts[parts.length - 1]] = value;
                     }
                     
-                    // Include incrementVersion function directly inside to avoid scope issues
-                    function incrementVersion(version) {
-                        const parts = version.split('.');
-                        parts[2] = (parseInt(parts[2]) + 1).toString();
-                        return parts.join('.');
-                    }
-                    
                     newConfig.version = incrementVersion(config.version);
                     newConfig.lastModified = new Date().toISOString();
                     
                     return newConfig;
                 }
             `,
+            incrementVersion: `
+                function(version) {
+                    const parts = version.split('.');
+                    parts[2] = (parseInt(parts[2]) + 1).toString();
+                    return parts.join('.');
+                }
+            `,
             parseCodeModification: `
-                return function(text) {
+                function(text) {
                     // Extract code modification instructions from LLM response
                     const modificationRegex = /MODIFY_CODE\\s*:\\s*({[\\s\\S]*?})/i;
                     const match = text.match(modificationRegex);
@@ -181,6 +181,11 @@ function createDefaultConfig() {
             `
         }
     };
+}
+
+// helper to safely turn stored function‑strings into real functions
+function createFunctionFromString(funcString) {
+    return new Function('return (' + funcString.trim() + ')')();
 }
 
 // Save app configuration to localStorage with versioning
@@ -315,13 +320,13 @@ class AppEngine {
         this.setStatus('processing');
         
         // Apply preprocessing function from config
-        const preprocessFunc = new Function('return ' + this.config.functions.preprocessVoiceInput)();
+        const preprocessFunc = createFunctionFromString(this.config.functions.preprocessVoiceInput);
         const processedText = preprocessFunc(text);
         
         console.log("Processing voice input:", processedText);
         
         // Check for system commands
-        const handleSystemCommandsFunc = new Function('return ' + this.config.functions.handleSystemCommands)();
+        const handleSystemCommandsFunc = createFunctionFromString(this.config.functions.handleSystemCommands);
         const systemCommandResult = handleSystemCommandsFunc(processedText);
         
         if (systemCommandResult.isSystemCommand) {
@@ -343,7 +348,7 @@ class AppEngine {
             console.log("LLM response received:", response.content);
             
             // Check for code modifications
-            const parseCodeModificationFunc = new Function('return ' + this.config.functions.parseCodeModification)();
+            const parseCodeModificationFunc = createFunctionFromString(this.config.functions.parseCodeModification);
             const modifications = parseCodeModificationFunc(response.content);
             
             if (modifications) {
@@ -355,7 +360,7 @@ class AppEngine {
             
             // Format the response for speech and remove any code modification parts
             const cleanResponse = response.content.replace(/MODIFY_CODE\s*:\s*{[\s\S]*?}/i, "").trim();
-            const formatResponseFunc = new Function('return ' + this.config.functions.formatLLMResponse)();
+            const formatResponseFunc = createFunctionFromString(this.config.functions.formatLLMResponse);
             const formattedResponse = formatResponseFunc(cleanResponse);
             
             if (formattedResponse.trim().length > 0) {
@@ -481,7 +486,7 @@ class AppEngine {
     async applyCodeModifications(modifications) {
         try {
             // Apply modifications to the config
-            const modifyConfigurationFunc = new Function('return ' + this.config.functions.modifyConfiguration)();
+            const modifyConfigurationFunc = createFunctionFromString(this.config.functions.modifyConfiguration);
             const newConfig = modifyConfigurationFunc(this.config, modifications);
             
             // Save the new configuration
