@@ -149,17 +149,17 @@ function createDefaultConfig() {
                         current[parts[parts.length - 1]] = value;
                     }
                     
+                    // Include incrementVersion function directly inside to avoid scope issues
+                    function incrementVersion(version) {
+                        const parts = version.split('.');
+                        parts[2] = (parseInt(parts[2]) + 1).toString();
+                        return parts.join('.');
+                    }
+                    
                     newConfig.version = incrementVersion(config.version);
                     newConfig.lastModified = new Date().toISOString();
                     
                     return newConfig;
-                }
-            `,
-            incrementVersion: `
-                return function(version) {
-                    const parts = version.split('.');
-                    parts[2] = (parseInt(parts[2]) + 1).toString();
-                    return parts.join('.');
                 }
             `,
             parseCodeModification: `
