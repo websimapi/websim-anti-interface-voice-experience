@@ -107,19 +107,19 @@ function createDefaultConfig() {
         },
         functions: {
             preprocessVoiceInput: `
-                function(text) {
+                return function(text) {
                     // Clean up common speech recognition issues
                     return text.trim();
                 }
             `,
             formatLLMResponse: `
-                function(response) {
+                return function(response) {
                     // Format LLM response for speech
                     return response.trim();
                 }
             `,
             handleSystemCommands: `
-                function(text) {
+                return function(text) {
                     // Handle special system commands
                     if (text.toLowerCase().includes("restart") || 
                         text.toLowerCase().includes("reboot")) {
@@ -129,7 +129,7 @@ function createDefaultConfig() {
                 }
             `,
             modifyConfiguration: `
-                function(config, modifications) {
+                return function(config, modifications) {
                     // Apply modifications to the configuration
                     let newConfig = JSON.parse(JSON.stringify(config));
                     
@@ -156,14 +156,14 @@ function createDefaultConfig() {
                 }
             `,
             incrementVersion: `
-                function(version) {
+                return function(version) {
                     const parts = version.split('.');
                     parts[2] = (parseInt(parts[2]) + 1).toString();
                     return parts.join('.');
                 }
             `,
             parseCodeModification: `
-                function(text) {
+                return function(text) {
                     // Extract code modification instructions from LLM response
                     const modificationRegex = /MODIFY_CODE\\s*:\\s*({[\\s\\S]*?})/i;
                     const match = text.match(modificationRegex);
